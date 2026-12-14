@@ -12,6 +12,8 @@ AI에게 조사를 시키면 그럴듯한 출처가 줄줄이 달려 나옵니�
 
 [문헌 비교표에서 원장으로 가져오기와 반대 근거 기록](references/context.md)
 
+[실제 연구논문에서 모집단이 달라지는 오류를 점검한 사례](https://github.com/parkjui92/policy-research-kit/blob/main/docs/public-trace.md)
+
 ## 무엇을 잡아내나요
 
 | 이런 일이 실제로 있습니다 | 이렇게 잡아냅니다 |
