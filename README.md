@@ -1,6 +1,6 @@
 # fact-verify
 
-[![Version](https://img.shields.io/badge/version-1.3.1-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.6.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-Skill-purple.svg)
 
@@ -9,6 +9,8 @@
 AI가 찾아온 자료의 출처가 진짜인지 대신 확인해 드리는 [Claude Code](https://claude.com/claude-code) 스킬입니다.
 
 AI에게 조사를 시키면 그럴듯한 출처가 줄줄이 달려 나옵니다. 문제는 그중에 **아예 존재하지 않는 논문**이 섞여 있기도 하고, 실제로 있는 숫자가 엉뚱한 자료 이름을 달고 있기도 하다는 점입니다. 초안만 읽어서는 구분이 되지 않습니다. 이 스킬은 글의 내용이 옳은지 따지는 "팩트체커"가 아니라, **달려 있는 출처를 하나씩 직접 열어보는 도구**입니다.
+
+[문헌 비교표에서 원장으로 가져오기와 반대 근거 기록](references/context.md)
 
 ## 무엇을 잡아내나요
 

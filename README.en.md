@@ -1,6 +1,6 @@
 # fact-verify
 
-[![Version](https://img.shields.io/badge/version-1.3.1-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.6.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-Skill-purple.svg)
 
@@ -9,6 +9,8 @@
 A [Claude Code](https://claude.com/claude-code) skill that checks, on your behalf, whether the sources an AI gathered are real.
 
 Ask an AI to do your research and it hands back a tidy list of sources. The trouble is that some of those papers **don't exist at all**, and some real numbers arrive attached to the wrong document. Reading the draft won't tell you which is which. This isn't a general-purpose fact checker that rules on whether a statement is true — it's a tool that **opens the sources one by one and looks.**
+
+[Import reviewed evidence and record citation context](references/context.md) (Korean). Imported claims start as PENDING.
 
 ## What it catches
 

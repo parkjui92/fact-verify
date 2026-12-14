@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.6.0] - 2026-12-14
+
+문헌 비교표를 미판정 원장으로 이관한다. 핵심 주장의 인용 용도와 반증 탐색 범위를 기록하고 보고서와 판정 검사에 반영한다.
+
 ## [1.5.0] - 2026-11-19
 
 에이전트가 원문을 실제로 확보했는지, 확보한 파일이 그 문헌이 맞는지, 근거가 몇 개인지를 모델의 자기보고가 아니라 계산으로 본다. GitHub 저장소 두 곳의 코드를 읽고 규칙만 다시 짰다(코드 복사 없음): roomi-fields/paper-trail(MIT) `lib/validate_pdf_content.py`, Socialpranker/deepdive(MIT) `scripts/score_claims.py`·`fetch_source.py`.

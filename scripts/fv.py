@@ -36,7 +36,7 @@ import urllib.request
 import zipfile
 from xml.etree import ElementTree as ET
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 SCHEMA = "fact-verify/ledger@1"
 
 VERDICTS = ("PENDING", "VERIFIED", "NEEDS_REVIEW", "REJECT", "NO_SOURCE", "OUT_OF_SCOPE")
@@ -1033,6 +1033,125 @@ def _source_text(led, sid, base):
         return f.read()
 
 
+# 원문 대조와 별개로, 인용 용도와 반대 근거 탐색 기록을 점검한다.
+RELATIONS = {"support": "지지", "oppose": "반박", "method": "방법 차용",
+             "background": "배경", "uncertain": "판단 유보"}
+
+
+def context_issues(c, sources, final):
+    """구 원장에는 선택 사항. critical 또는 이관된 근거는 검증 완료 전 필수."""
+    critical = c.get("critical") or "matrix" in c
+    done = c.get("verdict") == "VERIFIED"
+    for check in c.get("checks", []):
+        relation = check.get("relation")
+        evidence = check.get("evidence_status")
+        if relation is None and not critical:
+            continue
+        if not isinstance(relation, str) or relation not in RELATIONS:
+            yield "인용 관계를 support/oppose/method/background/uncertain 중 하나로 기록"
+        elif evidence == "SUPPORTS" and relation != "support":
+            yield "방법 차용·배경·반박·판단 유보를 주장 지지로 처리할 수 없음"
+        elif (relation == "oppose") != (evidence == "CONTRADICTS"):
+            yield "반박 관계와 원문 대조 판정이 일치하지 않음"
+    if not critical and "counter" not in c:
+        return
+    if not done and not final:
+        return
+    if c.get("verdict") == "OUT_OF_SCOPE":
+        return
+    counter = c.get("counter") or {}
+    if not isinstance(counter, dict):
+        yield "반증 탐색 기록 형식 오류"
+        return
+    status = counter.get("status")
+    if status not in ("found", "not_found_in_scope", "blocked", "pending"):
+        yield "반증 탐색 상태가 없거나 허용 범위를 벗어남"
+        return
+    if status != "pending":
+        for field in ("query", "scope", "limits"):
+            if not str(counter.get(field) or "").strip():
+                yield "반증 탐색 기록 누락: " + field
+    if status == "found":
+        sid = counter.get("source")
+        if not isinstance(sid, str) or sid not in sources or not counter.get("locator") or not counter.get("excerpt"):
+            yield "반대 근거의 출처 ID·위치·발췌 필요"
+        if done:
+            yield "반대 근거가 남은 주장은 범위를 좁혀 다시 대조하거나 NEEDS_REVIEW로 기록"
+    if done and status in ("blocked", "pending"):
+        yield "미검색·검색 장애는 반례 없음으로 처리할 수 없음"
+    if done and not any(k.get("relation") == "support" and k.get("evidence_status") == "SUPPORTS"
+                        for k in c.get("checks", [])):
+        yield "핵심 주장에는 내용을 지지하는 원문 대조가 필요"
+    if done and c.get("matrix", {}).get("integrity") in ("retracted", "concern", "corrected"):
+        yield "이관한 문헌의 철회·우려·정정 공지를 원자료에서 재검토할 것"
+
+
+def cmd_import_review(a):
+    """위치가 확인되고 채택된 비교표 행을 미판정 상태로 옮긴다."""
+    obj = load(a.input)
+    if not isinstance(obj, dict) or obj.get("schema") != "drk-review/1" or not isinstance(obj.get("rows"), list):
+        raise ValueError("drk-review/1 JSON이 필요합니다")
+    ledger = extract("", path=os.path.basename(a.input))
+    with open(a.input, "rb") as src:
+        ledger["document"]["sha256"] = hashlib.sha256(src.read()).hexdigest()
+    seen = set()
+    ids = {}
+    for i, row in enumerate(obj["rows"], 1):
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row[k].strip()
+                for k in ("id", "title", "source_id", "sha256", "field", "value")):
+            raise ValueError("행 %d의 필수 정보 누락" % i)
+        if not re.fullmatch("[0-9a-f]{64}", row["sha256"]) or row["id"] in seen:
+            raise ValueError("중복 근거 또는 잘못된 PDF 해시")
+        seen.add(row["id"])
+        if row.get("review") not in ("accept", "edit") or row.get("match") != "matched":
+            raise ValueError("미검토 또는 원문 위치 미확인")
+        locs = row.get("locators")
+        if not isinstance(locs, list) or not locs or not all(
+                isinstance(x, dict) and type(x.get("page")) is int and x["page"] > 0
+                and isinstance(x.get("quote"), str) and x["quote"].strip() for x in locs):
+            raise ValueError("PDF 쪽과 원문 발췌 필요")
+        key = row["source_id"], row["sha256"]
+        sid = ids.setdefault(key, "S%03d" % (len(ids)+1))
+        source = {"kind": "bib", "ref": row["title"], "tier": None,
+                  "access_status": "NOT_CHECKED", "pdf_sha256": row["sha256"]}
+        if ledger["sources"].setdefault(sid, source) != source:
+            raise ValueError("같은 원문의 서지 정보 불일치")
+        cid = "C%03d" % i
+        sentence = row["value"]
+        atoms = atoms_of(sentence) or [{"type": "statement", "text": sentence}]
+        ledger["claims"].append({
+            "id": cid, "line": i, "unit": "matrix", "sentence": sentence,
+            "sentence_hash": shash(sentence), "sources": [sid], "critical": True,
+            "atoms": [dict(x, id="%s.a%d" % (cid, j+1)) for j, x in enumerate(atoms)],
+            "checks": [], "verdict": "PENDING", "reason": "", "action": "",
+            "matrix": {k: row.get(k) for k in ("id", "field", "source_id", "sha256", "locators", "integrity", "doi")},
+            "counter": {"status": "pending", "query": "", "scope": "", "limits": ""}})
+    if not seen:
+        raise ValueError("이관할 채택 행이 없습니다")
+    with open(a.output, "x", encoding="utf-8") as f:
+        json.dump(ledger, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    print("%d건 이관 · 모두 PENDING" % len(seen))
+
+
+def context_table(led):
+    lines = []
+    for c in led.get("claims", []):
+        keys = [k["relation"] for k in c.get("checks", []) if k.get("relation")]
+        if not (keys or c.get("critical") or c.get("counter") or c.get("matrix")):
+            continue
+        if not lines:
+            lines += ["", "### 인용 용도와 반증 탐색", "",
+                      "| 주장 | 근거 ID | 인용 관계 | 탐색 상태 | 범위와 한계 |", "|---|---|---|---|---|"]
+        counter = c.get("counter") or {}
+        info = " · ".join(str(counter[x]) for x in ("query", "scope", "limits", "source", "locator") if counter.get(x))
+        status = {"pending": "미검색", "found": "반대 근거 발견", "blocked": "접근 실패",
+                  "not_found_in_scope": "탐색 범위에서 못 찾음"}.get(counter.get("status"), "미기록")
+        lines.append("| %s | %s | %s | %s | %s |" % (c["id"], _cell(c.get("matrix", {}).get("id") or "-"),
+                     ", ".join(RELATIONS.get(k, "미분류") for k in keys) or "미판정", status, _cell(info or "-", 180)))
+    return lines
+
+
 def check_ledger(led, base=".", final=False):
     """[필수]/[권고]/[참고] 목록을 돌려준다. 판정 내용이 아니라 판정의 규칙 준수만 본다."""
     out = []
@@ -1088,6 +1207,8 @@ def check_ledger(led, base=".", final=False):
                                                          if HANGUL.search(s.get("ref", "")) else "저자·제목으로 재검색"))
     for c in led.get("claims", []):
         cid, v = c["id"], c.get("verdict", "PENDING")
+        for problem in context_issues(c, srcs, final):
+            add("필수" if final or v == "VERIFIED" else "권고", cid, problem)
         if v not in VERDICTS:
             add("필수", cid, "판정 값이 허용 목록에 없음: %r" % v)
             continue
@@ -1595,6 +1716,7 @@ def render_md(led):
             c["id"], _cell(_clean(c["sentence"])), _src_label(s0), more,
             (s0 or {}).get("tier") or "-", (s0 or {}).get("access_status", "-"),
             n_ok, n_at, ICON.get(c.get("verdict"), "?"), _cell(why, 90)))
+    lines.extend(context_table(led))
     bad = [c for c in led.get("claims", []) if c.get("verdict") == "REJECT"]
     if bad:
         lines += ["", "### 쓰면 안 되는 것 (다음 판에서 다시 나오면 안 됨)", ""]
@@ -2196,6 +2318,9 @@ def main(argv=None):
     s.add_argument("ledger")
     s.add_argument("--rate", type=float, default=0.25)
     s.add_argument("--seed", default="0")
+    bridge = sub.add_parser("import-review", help="채택한 문헌 비교표 → 미판정 원장")
+    bridge.add_argument("input")
+    bridge.add_argument("-o", "--output", required=True)
     sub.add_parser("selftest", help="도구 자체 점검")
     p.add_argument("--version", action="version", version=VERSION)
     a = p.parse_args(argv)
@@ -2203,7 +2328,7 @@ def main(argv=None):
         p.print_help()
         return 2
     try:
-        return {"extract": cmd_extract, "probe": cmd_probe, "lookup": cmd_lookup, "attach": cmd_attach, "check": cmd_check, "report": cmd_report,
+        return {"import-review": cmd_import_review, "extract": cmd_extract, "probe": cmd_probe, "lookup": cmd_lookup, "attach": cmd_attach, "check": cmd_check, "report": cmd_report,
                 "diff": cmd_diff, "sample": cmd_sample, "selftest": lambda _: selftest()}[a.cmd](a)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as ex:
         print("입력 오류: %s: %s" % (type(ex).__name__, ex), file=sys.stderr)
